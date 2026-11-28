@@ -79,8 +79,10 @@ No es necesario, pero si quieres usar la terminal:
 
 ```bash
 source .venv/bin/activate
-python -c "import tensorflow, keras; print(tensorflow.__version__, keras.__version__)"
+python -c "import tensorflow, keras, torch, torchvision, Augmentor, keras_tuner; print(tensorflow.__version__, keras.__version__, torch.__version__, torchvision.__version__, keras_tuner.__version__)"
 ```
+
+> `requirements.txt` ya incluye PyTorch CPU (`torch` + `torchvision`) y `Augmentor`, así que el `pip install -r requirements.txt` de arriba instala todo. La primera vez que llegues a la sección 5 del notebook se generan las copias con perspectiva en `copy/.../seg_train_perspectiva` (tarda unos segundos); las veces siguientes se reutilizan.
 
 ---
 
@@ -160,9 +162,15 @@ Con `Ctrl+C` en la terminal donde arrancaste el contenedor también se detiene.
    - Copia y limpieza del dataset en `copy/`.
    - **Ajuste de cantidad de imágenes:** todas las clases se recortan a la cantidad de la clase minoritaria (por train y por test).
    - Redimensionamiento a 64×64, normalización y etiquetado.
-3. **Modelo:** MLP `512 → 256 → 128` con BatchNorm y Dropout.
-4. **Entrenamiento:** `EarlyStopping` + `ReduceLROnPlateau`.
-5. **Evaluación:** `classification_report`, matriz de confusión y ejemplos acertados/erróneos.
-6. **Guardado:** `models/mlp_paisajes_64x64.keras`.
+3. **Aumento de datos (sección 6):**
+   - **Perspectiva con Augmentor:** copias extra con `skew`, guardadas en `seg_train_perspectiva` y usadas solo para entrenar.
+   - **Creación de funciones para transformación con PyTorch:** flips horizontales/verticales, escala de grises y rotaciones de 90° al vuelo, conservando `64×64×3`.
+4. **Modelo (sección 7):** MLP `512 → 256 → 128` con BatchNorm y Dropout.
+5. **Random Search (sección 8):** `Keras Tuner` prueba neuronas, dropout y `learning_rate`; usa un validation interno del train y **no toca `seg_test`**.
+   - Si te resulta lento, baja `max_trials` de 8 a 4 en la celda.
+   - Los resultados temporales van a `tuning_keras/` (ignorado por Git).
+6. **Entrenamiento (sección 9):** `EarlyStopping` + `ReduceLROnPlateau` con el pipeline aumentado y el mejor modelo de la búsqueda.
+7. **Evaluación (sección 10):** `classification_report`, matriz de confusión y ejemplos acertados/erróneos.
+8. **Guardado (sección 13):** `models/mlp_paisajes_64x64.keras`.
 
-La celda de ajuste de cantidad se puede volver a ejecutar sin problema: como ya equilibró las clases, la segunda vez no elimina nada.
+La celda de ajuste de cantidad se puede volver a ejecutar sin problema: como ya equilibró las clases, la segunda vez no elimina nada. Lo mismo pasa con la celda de perspectiva: si ya se generaron las 548 copias por clase, no crea más. Para repetir la búsqueda de hiperparámetros desde cero, la celda ya viene con `overwrite=True`.

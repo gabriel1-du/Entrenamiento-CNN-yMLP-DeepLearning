@@ -13,3 +13,14 @@ scikit-learn>=1.4,<2
 # Interfaz Jupyter Lab + kernel de Python
 jupyterlab>=4.0,<5
 ipykernel>=6.29,<7
+
+# Aumento de datos: transformaciones con PyTorch y perspectiva con Augmentor
+# (ruedas CPU para no arrastrar CUDA; pip las busca en el índice de PyTorch)
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0+cpu
+torchvision==0.29.2+cpu
+Augmentor==0.2.12
+
+# Random Search de hiperparámetros
+keras-tuner==1.4.8
+tensorboard>=2.16,<3

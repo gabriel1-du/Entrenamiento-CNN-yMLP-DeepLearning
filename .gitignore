@@ -3,3 +3,9 @@
 .venv/
 env/
 .env
+
+# Imágenes generadas por Augmentor (se regeneran solas desde el notebook)
+copy/**/seg_train_perspectiva/
+
+# Resultados temporales de Keras Tuner
+tuning_keras/
