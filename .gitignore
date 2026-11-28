@@ -1,1 +1,5 @@
 /mi_entorno
+/utils
+.venv/
+env/
+.env

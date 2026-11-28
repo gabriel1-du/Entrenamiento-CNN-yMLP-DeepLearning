@@ -1,0 +1,15 @@
+# Dependencias de PresentacionFusionada.ipynb
+# Keras 3.15.1 es la versión con la que se guardó models/mlp_paisajes_64x64.keras
+tensorflow-cpu==2.21.0
+keras==3.15.1
+
+numpy>=1.26,<3
+pillow>=10
+
+matplotlib>=3.8,<4
+seaborn>=0.13,<1
+scikit-learn>=1.4,<2
+
+# Interfaz Jupyter Lab + kernel de Python
+jupyterlab>=4.0,<5
+ipykernel>=6.29,<7

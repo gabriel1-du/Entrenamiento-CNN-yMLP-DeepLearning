@@ -1,0 +1,11 @@
+.git
+.gitignore
+.env
+dataset/
+models/
+copy/
+Documentación/
+Comparativas y logs/
+diagrama_mlp_matplotlib.png
+**/__pycache__/
+*.pyc
