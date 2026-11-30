@@ -11,11 +11,11 @@ En ambos casos el notebook se ejecuta desde la **raíz del proyecto**, porque us
 
 ```text
 dataset/Intel Image Classification/...
-copy/Intel Image Classification/...   <- se genera automáticamente
-models/mlp_paisajes_64x64.keras
+copy/Intel Image Classification/...   <- se reconstruye desde dataset/ en cada ejecución
+models/cnn_paisajes_64x64.keras
 ```
 
-> ⚠️ No borres `dataset/`. El notebook trabaja sobre una copia en `copy/`, así que el original siempre queda intacto.
+> ⚠️ No borres `dataset/`. El notebook trabaja sobre una copia en `copy/`, así que el original siempre queda intacto. La copia se reconstruye al ejecutar la sección 5 para recuperar `seg_test` completo (3.000 imágenes) y regenerar la perspectiva suave.
 
 ---
 
@@ -82,7 +82,7 @@ source .venv/bin/activate
 python -c "import tensorflow, keras, torch, torchvision, Augmentor, keras_tuner; print(tensorflow.__version__, keras.__version__, torch.__version__, torchvision.__version__, keras_tuner.__version__)"
 ```
 
-> `requirements.txt` ya incluye PyTorch CPU (`torch` + `torchvision`) y `Augmentor`, así que el `pip install -r requirements.txt` de arriba instala todo. La primera vez que llegues a la sección 5 del notebook se generan las copias con perspectiva en `copy/.../seg_train_perspectiva` (tarda unos segundos); las veces siguientes se reutilizan.
+> `requirements.txt` ya incluye PyTorch CPU (`torch` + `torchvision`) y `Augmentor`, así que el `pip install -r requirements.txt` de arriba instala todo. La sección 5 reconstruye `copy/` desde `dataset/`, y la sección 6.1 regenera las copias con perspectiva suave en `copy/.../seg_train_perspectiva` (15 % extra por clase, `skew` con `magnitude=0.05`).
 
 ---
 
@@ -159,18 +159,24 @@ Con `Ctrl+C` en la terminal donde arrancaste el contenedor también se detiene.
 
 1. **EDA:** cuenta imágenes por clase, muestra el gráfico de barras de clases con más/menos fotos y características generales.
 2. **Preprocesamiento (sección 5):**
-   - Copia y limpieza del dataset en `copy/`.
-   - **Ajuste de cantidad de imágenes:** todas las clases se recortan a la cantidad de la clase minoritaria (por train y por test).
+   - La copia en `copy/` se reconstruye desde `dataset/` en cada ejecución.
+   - **Ajuste de cantidad de imágenes:** solo `seg_train` se balancea a 2.191 por clase; `seg_test` se deja completo (3.000 imágenes).
    - Redimensionamiento a 64×64, normalización y etiquetado.
-3. **Aumento de datos (sección 6):**
-   - **Perspectiva con Augmentor:** copias extra con `skew`, guardadas en `seg_train_perspectiva` y usadas solo para entrenar.
-   - **Creación de funciones para transformación con PyTorch:** flips horizontales/verticales, escala de grises y rotaciones de 90° al vuelo, conservando `64×64×3`.
-4. **Modelo (sección 7):** MLP `512 → 256 → 128` con BatchNorm y Dropout.
-5. **Random Search (sección 8):** `Keras Tuner` prueba neuronas, dropout y `learning_rate`; usa un validation interno del train y **no toca `seg_test`**.
-   - Si te resulta lento, baja `max_trials` de 8 a 4 en la celda.
-   - Los resultados temporales van a `tuning_keras/` (ignorado por Git).
-6. **Entrenamiento (sección 9):** `EarlyStopping` + `ReduceLROnPlateau` con el pipeline aumentado y el mejor modelo de la búsqueda.
+3. **Aumento suave y class-aware (sección 6):**
+   - **Perspectiva con Augmentor:** 10 %/`magnitude=0.03` para `buildings` y `street`; 15 %/`magnitude=0.05` para el resto, guardada en `seg_train_perspectiva` y usada solo para entrenar.
+   - **Transformaciones con PyTorch:** flip horizontal y `RandomAffine` leve para todas; sin gris/vertical/90° en `buildings`/`street` y sin gris en `glacier`/`sea`; `forest`/`mountain` conservan las probabilidades bajas (5 %, 5 % y 10 %). Todo mantiene `64×64×3`.
+4. **Modelo (sección 7):** **CNN híbrida desacoplada** del notebook `utils/Evaluacion-Parcial-2-CNN.ipynb`: `Conv2D(32)` → `Conv2D(64)` → `SeparableConv2D(128)` → `SeparableConv2D(256)` → `GlobalAveragePooling2D` → `Dense(128)` → `Dense(6, softmax)`, con `AdamW(0.0005, weight_decay=1e-4)`. Tiene ~98 mil parámetros (el MLP tenía ~6,46 millones).
+   - **Sin doble normalización:** los lotes ya llegan en `[0,1]` (`ToTensor` en train, `Rescaling` en test), así que la CNN **no incluye** `layers.Rescaling`.
+   - **Sin doble aumento:** tampoco incluye `RandomFlip`/`RandomRotation`/`RandomZoom`/`RandomContrast`; el aumento class-aware ya se aplica en `tf.data`.
+5. **Bayesian Optimization sobre CNN (sección 8):** `Keras Tuner` prueba filtros (32/64/128/256), neuronas densas, `dropout` espacial/denso, `learning_rate` en `[3e-4, 7e-4]` y `weight_decay` en `[1e-5, 3e-4]`; usa un validation interno separado por archivo desde `seg_train` (**sin fuga**) y **no toca `seg_test`**. Los *defaults* del espacio reproducen la CNN original.
+   - Presupuesto: **35 trials × 2 ejecuciones = 70 ajustes**, hasta **30 épocas** por ajuste. En CPU puede tardar bastante.
+   - El modelo final **ya usa los mejores hiperparámetros** (`USAR_CONFIGURACION_ORIGINAL = False`). Cambia la variable a `True` solo para comparar con la CNN fija.
+   - Si te resulta lento, baja `max_trials` de 35 a 15 o `executions_per_trial` a 1.
+   - Los resultados temporales van a `tuning_keras/cnn_paisajes_bayes` (ignorado por Git).
+6. **Entrenamiento (sección 9):** `EarlyStopping(patience=12, min_delta=0.001)` + `ReduceLROnPlateau(patience=5)` con el pipeline class-aware y el mejor modelo del buscador bayesiano.
 7. **Evaluación (sección 10):** `classification_report`, matriz de confusión y ejemplos acertados/erróneos.
-8. **Guardado (sección 13):** `models/mlp_paisajes_64x64.keras`.
+8. **Guardado (sección 13):** `models/cnn_paisajes_64x64.keras`.
 
-La celda de ajuste de cantidad se puede volver a ejecutar sin problema: como ya equilibró las clases, la segunda vez no elimina nada. Lo mismo pasa con la celda de perspectiva: si ya se generaron las 548 copias por clase, no crea más. Para repetir la búsqueda de hiperparámetros desde cero, la celda ya viene con `overwrite=True`.
+Como `copy/` se reconstruye desde el original, la celda de ajuste y la de perspectiva siempre parten del mismo estado: la primera elimina el excedente de `seg_train` y la segunda genera ~329 copias por clase en `forest`/`glacier`/`mountain`/`sea` y ~219 en `buildings`/`street`. Para repetir la búsqueda de hiperparámetros desde cero, la celda ya viene con `overwrite=True`.
+
+> Los outputs guardados y parte de la narrativa de resultados corresponden a la corrida anterior del MLP. Después de aplicar estos cambios, vuelve a ejecutar el notebook para actualizar métricas, curvas y reportes con la CNN y el test completo de 3.000 imágenes. El diagrama histórico `diagrama_mlp_matplotlib.png` se conservó; la celda 64 genera uno nuevo en `diagrama_cnn_matplotlib.png`.
