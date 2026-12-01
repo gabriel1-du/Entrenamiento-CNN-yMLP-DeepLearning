@@ -163,20 +163,24 @@ Con `Ctrl+C` en la terminal donde arrancaste el contenedor también se detiene.
    - **Ajuste de cantidad de imágenes:** solo `seg_train` se balancea a 2.191 por clase; `seg_test` se deja completo (3.000 imágenes).
    - Redimensionamiento a 64×64, normalización y etiquetado.
 3. **Aumento suave y class-aware (sección 6):**
-   - **Perspectiva con Augmentor:** 10 %/`magnitude=0.03` para `buildings` y `street`; 15 %/`magnitude=0.05` para el resto, guardada en `seg_train_perspectiva` y usada solo para entrenar.
+   - **Perspectiva con Augmentor:** 329 copias por clase (15 %), guardadas en `seg_train_perspectiva` y usadas solo para entrenar. La magnitud del `skew` es class-aware (`0.03` en `buildings`/`street`, `0.05` en el resto) pero la **cantidad es igual para todas**, de modo que cada clase queda con 2.520 imágenes. Al final de la sección 6.3 se imprime el desglose por clase y la verificación de equilibrio.
    - **Transformaciones con PyTorch:** flip horizontal y `RandomAffine` leve para todas; sin gris/vertical/90° en `buildings`/`street` y sin gris en `glacier`/`sea`; `forest`/`mountain` conservan las probabilidades bajas (5 %, 5 % y 10 %). Todo mantiene `64×64×3`.
-4. **Modelo (sección 7):** **CNN híbrida desacoplada** del notebook `utils/Evaluacion-Parcial-2-CNN.ipynb`: `Conv2D(32)` → `Conv2D(64)` → `SeparableConv2D(128)` → `SeparableConv2D(256)` → `GlobalAveragePooling2D` → `Dense(128)` → `Dense(6, softmax)`, con `AdamW(0.0005, weight_decay=1e-4)`. Tiene ~98 mil parámetros (el MLP tenía ~6,46 millones).
+4. **Modelo (sección 7):** **CNN híbrida desacoplada** del notebook `utils/Evaluacion-Parcial-2-CNN.ipynb`: `Conv2D(32)` → `Conv2D(96)` → `SeparableConv2D(128)` → `SeparableConv2D(256)` → `GlobalAveragePooling2D` → `Dense(128)` → `Dense(6, softmax)`, con `AdamW(learning_rate≈4.77e-4, weight_decay≈1.33e-4)`. La CNN base tiene **97.958 parámetros** y el modelo final con los mejores hiperparámetros queda en **111.686** (~112 mil); el MLP histórico tenía ~6,46 millones.
    - **Sin doble normalización:** los lotes ya llegan en `[0,1]` (`ToTensor` en train, `Rescaling` en test), así que la CNN **no incluye** `layers.Rescaling`.
    - **Sin doble aumento:** tampoco incluye `RandomFlip`/`RandomRotation`/`RandomZoom`/`RandomContrast`; el aumento class-aware ya se aplica en `tf.data`.
 5. **Bayesian Optimization sobre CNN (sección 8):** `Keras Tuner` prueba filtros (32/64/128/256), neuronas densas, `dropout` espacial/denso, `learning_rate` en `[3e-4, 7e-4]` y `weight_decay` en `[1e-5, 3e-4]`; usa un validation interno separado por archivo desde `seg_train` (**sin fuga**) y **no toca `seg_test`**. Los *defaults* del espacio reproducen la CNN original.
-   - Presupuesto: **35 trials × 2 ejecuciones = 70 ajustes**, hasta **30 épocas** por ajuste. En CPU puede tardar bastante.
+   - Presupuesto de la corrida guardada: **7 trials**, una ejecución por trial y hasta **15 épocas** por ajuste (~41 minutos en CPU). La configuración completa prevista es **35 trials × 2 ejecuciones = 70 ajustes**, hasta **30 épocas**; para repetirla, sube `max_trials` a 35 y `epochs` a 30 (y añade `executions_per_trial=2` si lo deseas).
    - El modelo final **ya usa los mejores hiperparámetros** (`USAR_CONFIGURACION_ORIGINAL = False`). Cambia la variable a `True` solo para comparar con la CNN fija.
-   - Si te resulta lento, baja `max_trials` de 35 a 15 o `executions_per_trial` a 1.
+   - Si te resulta lento, mantén `max_trials` bajo (7–15) y `epochs` en 15.
    - Los resultados temporales van a `tuning_keras/cnn_paisajes_bayes` (ignorado por Git).
+   - El algoritmo de búsqueda es **`BayesianOptimization`**, no `RandomSearch` (el algoritmo con "random" en el nombre, usado en versiones anteriores). La parte aleatoria son los 10 puntos iniciales (`num_initial_points=10`), fijados con `seed=42`; el optimizador de la CNN es `AdamW`, una pieza distinta.
 6. **Entrenamiento (sección 9):** `EarlyStopping(patience=12, min_delta=0.001)` + `ReduceLROnPlateau(patience=5)` con el pipeline class-aware y el mejor modelo del buscador bayesiano.
 7. **Evaluación (sección 10):** `classification_report`, matriz de confusión y ejemplos acertados/erróneos.
-8. **Guardado (sección 13):** `models/cnn_paisajes_64x64.keras`.
+8. **Auditoría (sección 11):**
+   - Distribución de muestras por clase con `pandas` (`value_counts`) y `seaborn.countplot`, contando train real, perspectiva, train total y test real: permite detectar sesgos de datos.
+   - Gráfico de `accuracy` y `loss` (train vs validación) del historial real, con la época óptima marcada, avisos de sobreajuste/inestabilidad y accuracy por clase.
+9. **Guardado (sección 14):** `models/cnn_paisajes_64x64.keras`.
 
-Como `copy/` se reconstruye desde el original, la celda de ajuste y la de perspectiva siempre parten del mismo estado: la primera elimina el excedente de `seg_train` y la segunda genera ~329 copias por clase en `forest`/`glacier`/`mountain`/`sea` y ~219 en `buildings`/`street`. Para repetir la búsqueda de hiperparámetros desde cero, la celda ya viene con `overwrite=True`.
+Como `copy/` se reconstruye desde el original, la celda de ajuste y la de perspectiva siempre parten del mismo estado: la primera elimina el excedente de `seg_train` y la segunda genera 329 copias por clase. **Si habías generado antes solo 219 copias en `buildings`/`street`, vuelve a ejecutar la sección 6.1** (ella misma completa las 110 que faltan) o desde la sección 5 para reconstruir `copy/` completo; así el print de la 6.3 mostrará las 6 clases equilibradas. Para repetir la búsqueda de hiperparámetros desde cero, la celda ya viene con `overwrite=True`.
 
 > Los outputs guardados y parte de la narrativa de resultados corresponden a la corrida anterior del MLP. Después de aplicar estos cambios, vuelve a ejecutar el notebook para actualizar métricas, curvas y reportes con la CNN y el test completo de 3.000 imágenes. El diagrama histórico `diagrama_mlp_matplotlib.png` se conservó; la celda 64 genera uno nuevo en `diagrama_cnn_matplotlib.png`.
