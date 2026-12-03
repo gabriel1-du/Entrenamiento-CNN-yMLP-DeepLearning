@@ -9,3 +9,6 @@ copy/**/seg_train_perspectiva/
 
 # Resultados temporales de Keras Tuner
 tuning_keras/
+
+# Configuración local de VS Code
+.vscode/
